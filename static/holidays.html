@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>One last experiment | broadHacks holidays</title>
+<meta name="description" content="Catch snowflakes. Dodge Reviewer 2. You have 30 seconds before the break.">
+<meta property="og:title" content="One last experiment">
+<meta property="og:description" content="Catch snowflakes. Dodge Reviewer 2. You have 30 seconds before the break.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&display=swap" rel="stylesheet">
+<style>
+  :root { --navy:#0c1530; --cream:#f4eedf; --gold:#d3b878; --red:#ff9a8a; --serif:"Cormorant Garamond",Georgia,serif; --sans:system-ui,-apple-system,"Segoe UI",sans-serif; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--navy); color:var(--cream); overflow:hidden; font-family:var(--sans); }
+  canvas { position:fixed; inset:0; width:100%; height:100%; touch-action:none; display:block; }
+  .hud { position:fixed; top:0; left:0; right:0; max-width:620px; margin:auto; padding:calc(16px + env(safe-area-inset-top)) 20px 0; display:flex; justify-content:space-between; pointer-events:none; font-size:16px; font-variant-numeric:tabular-nums; }
+  .hud b { font-size:22px; }
+  .panel { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; padding:24px; background:rgba(12,21,48,.8); overflow:auto; }
+  [hidden] { display:none !important; }
+  .inner { max-width:440px; width:100%; margin:auto; text-align:center; }
+  h1,h2 { font-family:var(--serif); font-weight:600; font-size:clamp(38px,10vw,54px); line-height:1.05; margin:0 0 14px; text-wrap:balance; }
+  p { font-size:17px; line-height:1.5; margin:0 0 16px; }
+  .wish { font-family:var(--serif); font-style:italic; font-size:24px; line-height:1.25; color:var(--gold); margin-top:24px; }
+  .score { font-size:19px; font-weight:600; }
+  button { font:600 17px var(--sans); min-height:48px; padding:12px 26px; border-radius:8px; border:1px solid var(--gold); background:var(--gold); color:var(--navy); cursor:pointer; margin:4px; }
+  button.alt { background:transparent; color:var(--cream); }
+  button:focus-visible { outline:3px solid var(--cream); outline-offset:3px; }
+  .key { text-align:left; display:inline-block; margin:0 0 20px; padding:0; list-style:none; font-size:17px; line-height:1.8; }
+  .good { color:var(--gold); font-weight:600; } .bad { color:var(--red); font-weight:600; }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Game area. Move the tube left and right to catch snowflakes."></canvas>
+<div class="hud" id="hud" hidden><span>Results <b id="s">0</b></span><span>Patience <b id="l">3</b></span><span><b id="t">30</b> s</span></div>
+
+<div class="panel" id="start"><div class="inner">
+  <h1>One last experiment</h1>
+  <p>You have 30 seconds before the holiday break. Move the tube with your finger, mouse or arrow keys.</p>
+  <ul class="key">
+    <li><span class="good">Catch</span> snowflakes, coffee and anything gold</li>
+    <li><span class="bad">Dodge</span> Reviewer 2 and anything red</li>
+  </ul>
+  <div><button id="go">Start the experiment</button></div>
+</div></div>
+
+<div class="panel" id="end" hidden><div class="inner" aria-live="polite">
+  <h2 id="title"></h2>
+  <p id="line"></p>
+  <p class="score" id="final"></p>
+  <div><button id="again">Replicate it</button><button class="alt" id="news">Announce it like an AI lab</button></div>
+  <p class="wish">Happy holidays from broadHacks.<br>See you in 2027!</p>
+</div></div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id), cv = $('c'), x = cv.getContext('2d');
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const BAD = [
+    ['Reviewer 2', 'Reviewer 2 wants one more experiment.'],
+    ['p = 0.051', '"Trending toward significance."'],
+    ['Out of memory', 'Your job died at 99%.'],
+    ['Fake citation', 'The agent invented that paper.'],
+    ['Reply all', 'All 1,500 of us got that.'],
+    ['Quick call?', 'It was not quick.'],
+    ['final_v7_FINAL', 'It was not final.'],
+    ['Freezer alarm', 'It is always the -80.'],
+    ['Model retired', 'Your whole pipeline ran on that one.'],
+    ['New model out', 'Better benchmarks. Redo everything.'],
+    ['Agent committee', '50 agents met. They booked a meeting.'],
+    ['AI notetaker', 'It joined. Nobody else did.']
+  ];
+  const NEWS = [
+    s => `Introducing Snowflake ${s}, our most capable postdoc yet. It leads on every benchmark we chose to show you.`,
+    s => `Snowflake ${s} is here. The version you built your pipeline on retires today.`,
+    s => `We are holding Snowflake ${s} back for 14 days. It was improving too fast, and we have a holiday to get to.`,
+    s => `Snowflake ${s} now runs as a team of 50 agents. They formed a committee. The committee formed a subcommittee.`,
+    s => `Snowflake ${s} can now attend meetings for you. It has asked if it can skip them too.`
+  ];
+  let W, H, F, L, stars = [], items = [], bits = [], px, target, dir = 0, on = false, last = 0;
+  let score, lives, time, wait, toast, toastT, shake, slow = 0, newsAt = Math.random() * 5 | 0;
+
+  function size() {
+    const d = Math.min(devicePixelRatio || 1, 2);
+    W = innerWidth; H = innerHeight; F = Math.min(W, 620); L = (W - F) / 2;
+    cv.width = W * d; cv.height = H * d; x.setTransform(d, 0, 0, d, 0, 0);
+    stars = Array.from({length: 70}, () => [Math.random() * W, Math.random() * H, Math.random() * 1.2 + .4, Math.random() * 12 + 4]);
+    px = target = Math.max(L + 26, Math.min(target ?? W / 2, L + F - 26));
+  }
+  function reset() {
+    items = []; bits = []; score = 0; lives = 3; time = 30; wait = .2; toast = ''; toastT = 0; shake = 0; slow = 0; dir = 0;
+    px = target = W / 2; on = true; last = performance.now();
+    $('start').hidden = $('end').hidden = true; $('hud').hidden = false; hud();
+  }
+  function hud() { $('s').textContent = score; $('l').textContent = lives; $('t').textContent = Math.ceil(Math.max(time, 0)); }
+
+  function spawn() {
+    const p = 1 - time / 30, r = Math.random();
+    const it = {y: -30, a: Math.random() * 6, v: (H * .27 + 60) * (1 + p * .8) * (.88 + Math.random() * .24)};
+    if (r < .3 + p * .12) { const b = BAD[Math.random() * BAD.length | 0]; Object.assign(it, {bad: 1, text: b[0], msg: b[1]}); }
+    else if (r > .95) Object.assign(it, {text: 'p < 0.05', pts: 5, msg: 'Significant! Do not rerun it.'});
+    else if (r > .9) Object.assign(it, {text: 'Speed limit', pts: 1, slow: 1, msg: 'AI has slowed down. Enjoy it.'});
+    else if (r > .82) Object.assign(it, {cup: 1, pts: 3});
+    else it.pts = 1;
+    x.font = '600 16px system-ui, sans-serif';
+    it.w = it.text ? x.measureText(it.text).width / 2 + 13 : 17;
+    it.x = L + it.w + 8 + Math.random() * (F - 2 * it.w - 16);
+    items.push(it);
+  }
+
+  function step(dt) {
+    time -= dt; slow = Math.max(0, slow - dt); const pace = slow ? .45 : 1; wait -= dt * pace; toastT -= dt; shake = Math.max(0, shake - dt);
+    if (wait <= 0) { spawn(); wait = .56 - .24 * (1 - time / 30); }
+    if (dir) target += dir * Math.max(480, F) * dt;
+    target = Math.max(L + 26, Math.min(L + F - 26, target));
+    px += (target - px) * Math.min(1, dt * 20);
+    const top = H - 118;
+    items = items.filter(i => {
+      i.y += i.v * dt * pace; i.a += dt;
+      // Bad pills are forgiving at the edges, good things are generous
+      const reach = i.bad ? i.w * .75 + 15 : i.w + 24;
+      if (i.y > top - 10 && i.y < top + 26 && Math.abs(i.x - px) < reach) {
+        if (i.bad) { lives--; shake = .3; } else { score += i.pts; if (i.slow) slow = 4; }
+        if (i.msg) { toast = i.msg; toastT = 1.8; }
+        for (let n = 0; n < 9; n++) bits.push({x: i.x, y: top, u: (Math.random() - .5) * 200, v: -Math.random() * 190, t: .5, bad: i.bad});
+        return false;
+      }
+      return i.y < H + 40;
+    });
+    bits = bits.filter(b => (b.t -= dt) > 0 && (b.x += b.u * dt, b.y += b.v * dt, b.v += 420 * dt, true));
+    hud();
+    if (time <= 0 || lives <= 0) finish();
+  }
+
+  function finish() {
+    on = false; items = []; bits = []; $('hud').hidden = true;
+    let best = score;
+    try { best = Math.max(score, +localStorage.getItem('bh-best') || 0); localStorage.setItem('bh-best', best); } catch (e) {}
+    const r = lives <= 0 ? ['Rejected', 'You ran out of patience before you ran out of time. Take the break. Resubmit in January.']
+      : score < 15 ? ['Negative result', 'Still worth publishing. Nobody will, but it is.']
+      : score < 35 ? ['Minor revisions', 'Solid work. Now go home before someone asks for a supplementary figure.']
+      : score < 55 ? ['Accepted', 'No revisions. Screenshot this, because it will not happen again.']
+      : ['Reviewer 2 smiled', 'There is no record of this happening before.'];
+    $('title').textContent = r[0]; $('line').textContent = r[1];
+    $('final').textContent = `${score} results (n = 1). Your best: ${best}`;
+    $('end').hidden = false; $('again').focus({preventScroll: true});
+  }
+
+  function flake(cx, cy, r, a) {
+    x.save(); x.translate(cx, cy); x.rotate(a); x.strokeStyle = '#f4eedf'; x.lineWidth = 1.7; x.lineCap = 'round'; x.beginPath();
+    for (let k = 0; k < 6; k++) {
+      x.rotate(Math.PI / 3); x.moveTo(0, 0); x.lineTo(0, -r);
+      for (const q of [.5, .78]) { x.moveTo(-r * .24, -r * (q + .2)); x.lineTo(0, -r * q); x.lineTo(r * .24, -r * (q + .2)); }
+    }
+    x.stroke(); x.restore();
+  }
+  function cup(cx, cy) {
+    x.strokeStyle = x.fillStyle = '#d3b878'; x.lineWidth = 2.5;
+    x.beginPath(); x.roundRect(cx - 13, cy - 7, 22, 19, [2, 2, 7, 7]); x.fill();
+    x.beginPath(); x.arc(cx + 10, cy + 1, 6, -1.4, 1.4); x.stroke();
+    x.lineWidth = 1.5; x.beginPath();
+    for (const o of [-7, 1]) { x.moveTo(cx + o, cy - 11); x.quadraticCurveTo(cx + o + 5, cy - 15, cx + o, cy - 20); }
+    x.stroke();
+  }
+  function pill(i) {
+    x.font = '600 16px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.beginPath(); x.roundRect(i.x - i.w, i.y - 16, i.w * 2, 32, 6);
+    x.fillStyle = i.bad ? '#4a1c2a' : '#d3b878'; x.fill();
+    if (i.bad) { x.strokeStyle = '#ff9a8a'; x.lineWidth = 1.5; x.stroke(); }
+    x.fillStyle = i.bad ? '#ffd9d2' : '#0c1530'; x.fillText(i.text, i.x, i.y + 1);
+  }
+  function tube() {
+    const t = H - 118, fill = Math.min(1, (score || 0) / 55) * 48;
+    x.save(); x.translate(px, t);
+    const body = () => { x.beginPath(); x.moveTo(-19, 4); x.lineTo(-19, 34); x.lineTo(-6, 70); x.quadraticCurveTo(0, 77, 6, 70); x.lineTo(19, 34); x.lineTo(19, 4); };
+    x.save(); body(); x.clip(); x.fillStyle = 'rgba(244,238,223,.14)'; x.fillRect(-20, 0, 40, 80);
+    x.fillStyle = '#d3b878'; x.fillRect(-20, 76 - fill - (score ? 14 : 0), 40, 90); x.restore();
+    x.strokeStyle = '#f4eedf'; x.lineWidth = 2.5; x.lineJoin = x.lineCap = 'round'; body(); x.stroke();
+    x.beginPath(); x.moveTo(-24, 3); x.lineTo(24, 3); x.moveTo(24, 3); x.lineTo(36, -13); x.stroke();
+    x.restore();
+  }
+
+  function draw(now, dt) {
+    x.fillStyle = '#0c1530'; x.fillRect(0, 0, W, H); x.save();
+    if (shake && !calm) x.translate(Math.sin(now / 18) * shake * 18, 0);
+    x.fillStyle = 'rgba(244,238,223,.4)';
+    for (const s of stars) { if (!calm) s[1] = (s[1] + s[3] * dt) % H; x.beginPath(); x.arc(s[0], s[1], s[2], 0, 7); x.fill(); }
+    if (F < W) { x.fillStyle = 'rgba(211,184,120,.3)'; x.fillRect(L, 0, 1, H); x.fillRect(L + F, 0, 1, H); }
+    for (const i of items) i.text ? pill(i) : i.cup ? cup(i.x, i.y) : flake(i.x, i.y, 16, calm ? 0 : i.a * .7);
+    for (const b of bits) { x.globalAlpha = b.t * 2; x.fillStyle = b.bad ? '#ff9a8a' : '#d3b878'; x.fillRect(b.x, b.y, 3, 3); }
+    x.globalAlpha = 1;
+    if (on || items.length) tube();
+    if (on && toastT > 0) {
+      x.globalAlpha = Math.min(1, toastT * 3); x.fillStyle = '#f4eedf'; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.font = 'italic 500 23px "Cormorant Garamond", Georgia, serif'; x.fillText(toast, W / 2, H - 22, W - 24);
+    }
+    x.restore();
+  }
+  function loop(now) {
+    const dt = Math.min(.05, Math.max(0, (now - last) / 1000)); last = now;   // hidden tabs simply pause
+    if (on) step(dt);
+    draw(now, dt); requestAnimationFrame(loop);
+  }
+
+  addEventListener('resize', size);
+  for (const e of ['pointermove', 'pointerdown']) cv.addEventListener(e, v => { target = v.clientX; });
+  addEventListener('keydown', e => { if (e.key === 'ArrowLeft') dir = -1; if (e.key === 'ArrowRight') dir = 1; });
+  addEventListener('keyup', e => { if ((e.key === 'ArrowLeft' && dir < 0) || (e.key === 'ArrowRight' && dir > 0)) dir = 0; });
+  addEventListener('blur', () => { dir = 0; });
+  $('go').onclick = $('again').onclick = reset;
+  $('news').onclick = () => { $('line').textContent = NEWS[newsAt++ % NEWS.length](score); };
+  size(); requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
